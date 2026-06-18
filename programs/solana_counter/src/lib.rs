@@ -37,24 +37,13 @@ use super::*;
     pub fn withdraw(ctx: Context<Withdraw>) -> Result<()> {
         let amount = 10_000_000;
 
-        let signer_key = ctx.accounts.authority.key();
-
-        let signer_seeds: &[&[&[u8]]] = &[&[
-            b"counter",
-            signer_key.as_ref(),
-            &[ctx.accounts.counter.bump],
-        ]];
-
-        let cpi_ctx = CpiContext::new_with_signer(
-            ctx.accounts.system_program.to_account_info(),
-            anchor_lang::system_program::Transfer {
-                from: ctx.accounts.counter.to_account_info(),
-                to: ctx.accounts.authority.to_account_info(),
-            },
-            signer_seeds,
+        require!(
+            ctx.accounts.counter.to_account_info().lamports() >= amount,
+            CounterError::InsufficientFunds
         );
 
-        anchor_lang::system_program::transfer(cpi_ctx, amount)?;
+        **ctx.accounts.counter.to_account_info().try_borrow_mut_lamports()? -= amount;
+        **ctx.accounts.authority.to_account_info().try_borrow_mut_lamports()? += amount;
 
         Ok(())
     }
@@ -115,7 +104,6 @@ pub struct Withdraw<'info> {
         mut,
         seeds = [b"counter", authority.key().as_ref()],
         bump = counter.bump,
-        constraint = counter.authority == authority.key() @ CounterError::Unauthorized,
     )]
     pub counter: Account<'info, Counter>,
 
@@ -134,4 +122,7 @@ pub struct Counter {
 pub enum CounterError {
     #[msg("Unauthorized")]
     Unauthorized,
+
+    #[msg("InsufficientFunds")]
+    InsufficientFunds,
 }
